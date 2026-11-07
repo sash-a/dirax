@@ -16,10 +16,10 @@ from pathlib import Path
 import pytest
 import ray
 from conftest import Recorded, settled
-from flaky import Flaky
+from flaky import BrokenInit, Flaky
 from ray.exceptions import RayActorError, RayTaskError
 
-from dirax.distributed.components.actor import ActorMonitor
+from dirax.distributed.components.actor import Actor, ActorMonitor
 
 JOIN = 30.0
 """Generous enough for a restarted worker to import its module cold."""
@@ -50,8 +50,8 @@ class Monitoring:
         return self.raised[0] if self.raised else None
 
 
-def start(actors: list, max_restarts: int, recorder: Recorded) -> Monitoring:
-    monitor = ActorMonitor(actors, max_restarts, recorder)
+def start(actors: list, max_restarts: int, recorder: Recorded, restart_timeout: float = 300.0) -> Monitoring:
+    monitor = ActorMonitor(actors, max_restarts, recorder, restart_timeout)
     raised: list[ExceptionGroup] = []
 
     def run() -> None:
@@ -200,3 +200,46 @@ def test_a_clean_shutdown_returns_without_error(cluster: None, tmp_path: Path) -
 
     assert monitoring.finish() is None
     assert all(gone(actor) for actor in actors)
+
+
+def test_a_close_that_arrives_while_an_actor_is_restarting_is_not_undone_by_its_restart(
+    cluster: None, tmp_path: Path
+) -> None:
+    """The close goes to the incarnation being replaced, so the new one never hears of it. The
+    monitor has to remember it was asked, or it starts a run nothing can stop."""
+    flaky, ledger = place(tmp_path, "flaky", fail_first=1, slow_restart=3.0)
+    monitoring = start([flaky], 3, Recorded())
+
+    settled(lambda: monitoring.monitor.num_restarts == 1)
+    monitoring.monitor.close()
+
+    assert monitoring.finish() is None
+    assert starts(ledger) == 1
+
+
+def test_a_close_that_comes_before_the_run_starts_no_actor(cluster: None, tmp_path: Path) -> None:
+    actor, ledger = place(tmp_path, "actor")
+    monitor = ActorMonitor([actor], 3, Recorded())
+    monitor.close()
+
+    monitor.run()
+
+    assert starts(ledger) == 0
+
+
+def test_an_actor_whose_constructor_never_succeeds_is_given_up_on_and_the_run_hears_of_it(
+    cluster: None, tmp_path: Path
+) -> None:
+    """Rebuilt without bound, it would be rebuilt forever and nothing waiting on it would be told.
+    Ray's own bound is what ends it, and the monitor is what turns the end into an error."""
+    broken = ray.remote(num_cpus=0, max_restarts=2)(BrokenInit).remote()
+    monitoring = start([broken], 3, Recorded(), restart_timeout=2.0)
+
+    failure = monitoring.finish()
+
+    assert isinstance(failure, ExceptionGroup)
+    assert all(isinstance(e, RayActorError) for e in failure.exceptions)
+
+
+def test_actors_are_rebuilt_a_bounded_number_of_times() -> None:
+    assert 0 < Actor.RAY_OPTIONS["max_restarts"] < 1000

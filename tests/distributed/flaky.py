@@ -24,8 +24,19 @@ class Flaky:
     leaves the process up, or ``crash``, which takes it down.
     """
 
-    def __init__(self, ledger: str, fail_first: int = 0, crash: bool = False, fail_on_stop: bool = False):
+    def __init__(
+        self,
+        ledger: str,
+        fail_first: int = 0,
+        crash: bool = False,
+        fail_on_stop: bool = False,
+        slow_restart: float = 0.0,
+    ):
         self.ledger = Path(ledger)
+        built = Path(f"{ledger}.built")
+        if built.exists():  # a restart, since the first incarnation wrote this
+            time.sleep(slow_restart)
+        built.touch()
         self.fail_first = fail_first
         self.crash = crash
         self.fail_on_stop = fail_on_stop
@@ -49,3 +60,17 @@ class Flaky:
 
     def close(self) -> None:
         self.stop = True
+
+
+class BrokenInit:
+    """An actor whose constructor can never succeed."""
+
+    def __init__(self) -> None:
+        raise Boom("while building")
+
+    def ping(self) -> str:
+        return ""
+
+    def run(self) -> None: ...
+
+    def close(self) -> None: ...

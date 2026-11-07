@@ -539,6 +539,9 @@ def test_a_trainer_closed_from_another_thread_leaves_a_loop_waiting_on_replay_an
     assert not running.is_alive()
     assert len(wired.checkpointer.during) == 1
     assert [save.force for save in wired.checkpointer.saves] == [False, True]
+    final = wired.checkpointer.saves[-1]
+    assert final.step == 1  # what it got through, and not the 3 it was asked for
+    assert final.metadata == {"timestep": TIMESTEPS_PER_DEVICE * jax.local_device_count(), "update": 2}
     assert wired.checkpointer.waits == 1
     assert all(server.closed for server in wired.replay.built)
 
@@ -552,6 +555,9 @@ def test_a_trainer_closed_before_it_starts_takes_no_batch_and_still_lands_its_ch
     assert recorded(wired) == []
     assert [save.force for save in wired.checkpointer.saves] == [True]
     assert wired.checkpointer.waits == 1
+    final = wired.checkpointer.saves[-1]
+    assert final.step == 0
+    assert final.metadata == {"timestep": 0, "update": 1}
 
 
 def test_what_actors_send_after_the_last_update_is_still_read_so_their_sends_are_acknowledged() -> None:
