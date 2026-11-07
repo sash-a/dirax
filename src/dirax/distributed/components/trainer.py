@@ -70,6 +70,7 @@ class Trainer[S: UpdateState, T: Trajectory]:
 
     @ray.method
     def run(self) -> None:
+        n_updates = 0
         try:
             for i in range(self.num_updates):
                 # Before the update rather than after, so a run told to stop does not pay for one more.
@@ -80,7 +81,7 @@ class Trainer[S: UpdateState, T: Trajectory]:
                 with self.timer("traj_wait_time"):
                     batch = next(self.dataset, None)
                 if batch is None:
-                    if self.stopping:  # close closed the servers under a run waiting on them
+                    if self.stopping:  # closed while waiting for batch and the replay server was also closed
                         break
                     raise RuntimeError("The replay servers closed, but the Trainer had not been asked to stop.")
                 trajectory, roller_version, replay_metrics = batch
@@ -88,7 +89,8 @@ class Trainer[S: UpdateState, T: Trajectory]:
                 with self.timer("update_dispatch_time"):
                     self.state, learn_metrics = self.update_fn(self.state, trajectory)
 
-                timestep = (i + 1) * self.timesteps_per_update
+                n_updates = i + 1
+                timestep = (n_updates) * self.timesteps_per_update
 
                 # TODO: may need to put this on a thread to fully overlap with the update
                 with self.timer("param_publish_time"):
@@ -111,12 +113,12 @@ class Trainer[S: UpdateState, T: Trajectory]:
                     }
                 )
 
-            final_timestep = self.num_updates * self.timesteps_per_update
+            final_timestep = n_updates * self.timesteps_per_update
             self.checkpointer.save(
-                self.num_updates,
+                n_updates,
                 self.state,
                 None,
-                metadata={"timestep": final_timestep, "update": self.num_updates + 1},
+                metadata={"timestep": final_timestep, "update": n_updates + 1},
                 force=True,
             )
             self.checkpointer.wait()

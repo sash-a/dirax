@@ -19,13 +19,15 @@ logger = logging.getLogger(__name__)
 
 PING_INTERVAL = 0.1
 PING_TIMEOUT = 5.0
-"""A ping to an actor that is wedged or still restarting would otherwise wait forever."""
+# Upper-bound for extra safety so it doesn't retry forever.
+# max_restarts should be set in `ActorMonitor` which overrides this.
+MAX_RAY_RESTARTS = 20
 
 
 class Actor:
     """One thread per roller. Rollers are built here, not shipped here."""
 
-    RAY_OPTIONS: ClassVar[Behaviour] = {"max_concurrency": 2, "max_restarts": -1}
+    RAY_OPTIONS: ClassVar[Behaviour] = {"max_concurrency": 2, "max_restarts": MAX_RAY_RESTARTS}
     """``run`` holds a thread for the life of the run, so ``close`` needs the second one."""
 
     def __init__(
@@ -70,6 +72,9 @@ class Actor:
         self.stop = True
 
 
+# TODO:
+#  - restart budget is a lifetime total, spaced out OOMs may be tolerable so may want to make the budget windowed
+#  - restarted actors re-use the same seed
 class ActorMonitor:
     RAY_OPTIONS: ClassVar[Behaviour] = {"max_concurrency": 2}
     """``run`` holds a thread for the life of the run, so ``close`` needs the second one."""
@@ -100,7 +105,8 @@ class ActorMonitor:
     def run(self) -> None:
         """Starts all actors, monitors them for crashes and restarts them up to `max_restarts`."""
         try:
-            futures: dict[ObjectRef, ActorHandle[Actor]] = {actor.run.remote(): actor for actor in self.actors}
+            starting = [] if self.stop else self.actors  # a close that came first is not undone by starting them
+            futures: dict[ObjectRef, ActorHandle[Actor]] = {actor.run.remote(): actor for actor in starting}
             errors: list[Exception] = []
 
             while futures:
@@ -140,6 +146,8 @@ class ActorMonitor:
         if not self._await_restart(actor, previous):
             errors.append(error)
             self._stop_actors()
+            return None
+        if self.stop:  # a close arrived while waiting, and went to the incarnation that was replaced
             return None
         return actor.run.remote()
 
