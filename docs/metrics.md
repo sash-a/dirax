@@ -49,11 +49,14 @@ one MLflow run:
 ```python
 def build_collector() -> MetricCollector:
     backend = MLflowLogger(...)
-    return MetricCollector({
-        Origin.ACTOR:   WindowedProcessor(NamespacedProcessor("actor", backend), every=10_000),
-        Origin.LEARNER: NamespacedProcessor("learner", backend),
-        Origin.EVAL:    WindowedProcessor(NamespacedProcessor("eval", backend), every=10_000),
-    })
+    return MetricCollector(
+        {
+            Origin.ACTOR: WindowedProcessor(NamespacedProcessor("actor", backend), every=10_000),
+            Origin.LEARNER: NamespacedProcessor("learner", backend),
+            Origin.EVAL: WindowedProcessor(NamespacedProcessor("eval", backend), every=10_000),
+        }
+    )
+
 
 collector = RayMetricCollector.remote(build_collector)
 actor = Actor(..., metrics=RayMetricRecorder(collector, Origin.ACTOR))
@@ -88,7 +91,7 @@ Nested metrics get flattened first — `flatten` joins keys with `/` and raises 
 collision rather than silently dropping one:
 
 ```python
-flatten({"episode": {"return": [1.0, 3.0]}})   # {"episode/return": [1.0, 3.0]}
+flatten({"episode": {"return": [1.0, 3.0]}})  # {"episode/return": [1.0, 3.0]}
 ```
 
 Backends store one float per key. `scalars` means a multi-element value — an unwindowed
@@ -101,8 +104,8 @@ Files belonging to the run — checkpoints, videos, a config — go through the 
 and get the same namespace, but carry no Step: a directory names a place, not a moment.
 
 ```python
-self.metrics.record_artifact(epath.Path("checkpoints/step_1000"))   # learner/step_1000
-self.metrics.record_artifact(epath.Path("rollout.mp4"), "videos")   # eval/videos/rollout.mp4
+self.metrics.record_artifact(epath.Path("checkpoints/step_1000"))  # learner/step_1000
+self.metrics.record_artifact(epath.Path("rollout.mp4"), "videos")  # eval/videos/rollout.mp4
 ```
 
 A component records, the collector collects, a logger logs — artifacts take each layer's

@@ -83,7 +83,7 @@ def test_a_real_actor_taken_out_from_under_a_run_is_restarted_and_carries_on(clu
 
     def run() -> None:
         try:
-            monitor.run()
+            monitor.run()  # ty: ignore[call-non-callable]
         except ExceptionGroup as e:
             raised.append(e)
 
@@ -97,7 +97,7 @@ def test_a_real_actor_taken_out_from_under_a_run_is_restarted_and_carries_on(clu
     settled(lambda: monitor.num_restarts == 1, timeout=JOIN)
     settled(lambda: lines(rollouts) > before + 2, timeout=JOIN)
     resumed = lines(rollouts) > before + 2
-    monitor.close()
+    monitor.close()  # ty: ignore[call-non-callable]
     thread.join(timeout=JOIN)
 
     assert resumed
@@ -114,10 +114,10 @@ def test_a_restarted_reader_is_handed_the_next_publish_and_not_a_dead_readers_wa
     restarted reader then reads nothing until a publish after that."""
     store = ray.remote(num_cpus=0, max_restarts=0)(RayParamStore).remote([0])
     reader = ray.remote(num_cpus=0, max_restarts=-1)(Reader).remote(store, 0)
-    first = ray.get(reader.ping.remote(), timeout=JOIN)
+    first = ray.get(reader.ping.remote(), timeout=JOIN)  # ty: ignore[unresolved-attribute]
 
-    ray.kill(reader, no_restart=False)
+    ray.kill(reader, no_restart=False)  # ty: ignore[invalid-argument-type]
     assert restarted(reader, first)  # the new one, whose request is parked
     ray.get(store.publish.remote(VersionedParams({}, 0)))
 
-    assert ray.get(reader.read.remote(5.0), timeout=JOIN) == 0
+    assert ray.get(reader.read.remote(5.0), timeout=JOIN) == 0  # ty: ignore[unresolved-attribute]

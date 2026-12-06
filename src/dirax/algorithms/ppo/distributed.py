@@ -124,15 +124,15 @@ def close(
     actor_or_learner_err = None
     try:
         checkpointer.close()
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         chkp_err = e
     try:
         ray.get(collector.close.remote(), timeout=timeout)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         collector_err = e
     try:
         ray.get([*actors_stopped, *trainer_stopped], timeout=0)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         actor_or_learner_err = e
 
     errors = [stuck_err, chkp_err, collector_err, actor_or_learner_err]

@@ -246,6 +246,7 @@ class InProcess(Protocol):
     """
 
     state: State
+    dataset: Any
 
     def run(self) -> None: ...
     def close(self) -> None: ...
@@ -462,6 +463,7 @@ def test_the_dataset_is_built_over_the_very_sharding_the_update_was_compiled_aga
     wired = build()
 
     _, _, data_sharding = DataParallelUpdateRule(Decimals(), AXIS).shardings()
+    assert isinstance(wired.replay, Scripted)
     assert wired.replay.shardings == [data_sharding]
 
 
@@ -489,7 +491,7 @@ def test_a_run_that_has_left_its_loop_has_let_go_of_the_recorder() -> None:
 
 def test_a_run_that_raises_still_lets_go_of_the_recorder_and_is_not_swallowed() -> None:
     wired = build()
-    wired.trainer.dataset = failing()  # ty: ignore[invalid-assignment]
+    wired.trainer.dataset = failing()
 
     with pytest.raises(Bail):
         wired.trainer.run()
@@ -571,11 +573,13 @@ def test_what_actors_send_after_the_last_update_is_still_read_so_their_sends_are
     that has trained all it will has to keep taking batches and dropping them until it is closed.
     ``run`` itself still returns when training is done, which is what the driver waits on."""
     wired = build(starved=True, updates=1)
+    replay = wired.replay
+    assert isinstance(replay, Starved)
 
     wired.trainer.run()
-    settled(lambda: wired.replay.handed == len(MEANS))
+    settled(lambda: replay.handed == len(MEANS))
 
-    assert wired.replay.handed == len(MEANS)
+    assert replay.handed == len(MEANS)
     assert wired.collected.closes == 1
     wired.trainer.close()
 

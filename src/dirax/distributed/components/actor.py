@@ -8,7 +8,7 @@ import ray
 from echo import TcpClient
 from ray import ObjectRef
 from ray.actor import ActorHandle
-from ray.exceptions import GetTimeoutError, RayActorError, RayError
+from ray.exceptions import RayActorError, RayError
 
 from dirax.acting.roller import Roller
 from dirax.distributed.placement.component import Behaviour

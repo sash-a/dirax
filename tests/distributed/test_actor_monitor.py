@@ -56,7 +56,7 @@ def start(actors: list, max_restarts: int, recorder: Recorded, restart_timeout: 
 
     def run() -> None:
         try:
-            monitor.run()
+            monitor.run()  # ty: ignore[call-non-callable]
         except ExceptionGroup as e:
             raised.append(e)
 
@@ -68,7 +68,7 @@ def start(actors: list, max_restarts: int, recorder: Recorded, restart_timeout: 
 def place(tmp_path: Path, name: str, **behaviour: object):
     ledger = tmp_path / name
     ledger.touch()
-    actor = ray.remote(num_cpus=0, max_concurrency=2, max_restarts=-1)(Flaky).remote(str(ledger), **behaviour)
+    actor = ray.remote(num_cpus=0, max_concurrency=2, max_restarts=-1)(Flaky).remote(str(ledger), **behaviour)  # ty: ignore[no-matching-overload]
     return actor, ledger
 
 
@@ -128,7 +128,7 @@ def test_the_budget_is_each_actors_own(cluster: None, tmp_path: Path) -> None:
     monitoring = start([first, second], 2, Recorded())
 
     settled(lambda: starts(first_ledger) == 3 and starts(second_ledger) == 3, timeout=JOIN)
-    monitoring.monitor.close()
+    monitoring.monitor.close()  # ty: ignore[call-non-callable]
 
     assert monitoring.finish() is None
     assert all(gone(actor) for actor in [first, second])
@@ -145,7 +145,7 @@ def test_an_actor_that_fails_once_is_restarted_and_keeps_running(cluster: None, 
 
     settled(lambda: starts(flaky_ledger) == 2)
     still_running = monitoring.thread.is_alive()
-    monitoring.monitor.close()
+    monitoring.monitor.close()  # ty: ignore[call-non-callable]
     monitoring.finish()
 
     assert still_running
@@ -163,7 +163,7 @@ def test_an_actor_that_failed_once_and_recovered_does_not_fail_the_run(
     monitoring = start([flaky], 3, Recorded())
 
     settled(lambda: starts(flaky_ledger) == 2)
-    monitoring.monitor.close()
+    monitoring.monitor.close()  # ty: ignore[call-non-callable]
 
     assert monitoring.finish() is None
     assert gone(flaky)
@@ -180,7 +180,7 @@ def test_an_actor_that_fails_while_the_run_is_stopping_is_reported_and_not_resta
     monitoring = start([leaving, other], 3, recorder)
 
     settled(lambda: starts(leaving_ledger) == 1 and starts(other_ledger) == 1)
-    monitoring.monitor.close()
+    monitoring.monitor.close()  # ty: ignore[call-non-callable]
     failure = monitoring.finish()
 
     assert isinstance(failure, ExceptionGroup)
@@ -196,7 +196,7 @@ def test_a_clean_shutdown_returns_without_error(cluster: None, tmp_path: Path) -
     monitoring = start(actors, 3, Recorded())
 
     settled(lambda: monitoring.thread.is_alive())
-    monitoring.monitor.close()
+    monitoring.monitor.close()  # ty: ignore[call-non-callable]
 
     assert monitoring.finish() is None
     assert all(gone(actor) for actor in actors)
@@ -211,7 +211,7 @@ def test_a_close_that_arrives_while_an_actor_is_restarting_is_not_undone_by_its_
     monitoring = start([flaky], 3, Recorded())
 
     settled(lambda: monitoring.monitor.num_restarts == 1)
-    monitoring.monitor.close()
+    monitoring.monitor.close()  # ty: ignore[call-non-callable]
 
     assert monitoring.finish() is None
     assert starts(ledger) == 1
@@ -220,9 +220,9 @@ def test_a_close_that_arrives_while_an_actor_is_restarting_is_not_undone_by_its_
 def test_a_close_that_comes_before_the_run_starts_no_actor(cluster: None, tmp_path: Path) -> None:
     actor, ledger = place(tmp_path, "actor")
     monitor = ActorMonitor([actor], 3, Recorded())
-    monitor.close()
+    monitor.close()  # ty: ignore[call-non-callable]
 
-    monitor.run()
+    monitor.run()  # ty: ignore[call-non-callable]
 
     assert starts(ledger) == 0
 

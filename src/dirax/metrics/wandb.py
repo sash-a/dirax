@@ -1,9 +1,9 @@
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+import wandb
 from etils import epath
 
-import wandb
 from dirax.metrics.scalar import scalars
 from dirax.types import Metrics
 
