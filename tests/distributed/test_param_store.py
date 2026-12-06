@@ -166,13 +166,12 @@ def test_a_resumed_run_carries_on_from_the_version_its_checkpoint_left_off_at() 
     assert sink.publish(params(1.0)) == 42
 
 
-def test_a_skipped_publish_costs_no_version_and_reports_the_last_one_that_landed() -> None:
-    """The Learner reads the returned Version back as its own, so a publish the schedule declined
-    has to report what actors are still acting under rather than a Version that never existed."""
+def test_a_skipped_publish_costs_a_version() -> None:
+    """Even if a publish is skipped the policy version should still increase"""
     recording = Recording()
     sink = RayParamSink(recording, EveryTicks(2))  # ty: ignore[invalid-argument-type]
 
     reported = [sink.publish(params(scale)) for scale in [1.0, 2.0, 3.0, 4.0]]
 
-    assert reported == [0, 0, 1, 1]
-    assert [held.version for held in recording.published] == [0, 1]
+    assert reported == [0, 1, 2, 3]
+    assert [held.version for held in recording.published] == [0, 2]
