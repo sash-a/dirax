@@ -33,6 +33,7 @@ class Recorded:
 
     records: list[tuple[dict[str, ArrayLike], int]] = field(default_factory=list)
     artifacts: list[tuple[epath.Path, str | None]] = field(default_factory=list)
+    steps: list[int] = field(default_factory=list)
     closes: int = 0
 
     def record(self, metrics: Metrics, num_transitions: int = 0) -> None:
@@ -40,6 +41,9 @@ class Recorded:
 
     def record_artifact(self, path: epath.Path, directory: str | None = None) -> None:
         self.artifacts.append((path, directory))
+
+    def set_step(self, step: int) -> None:
+        self.steps.append(step)
 
     def close(self) -> None:
         self.closes += 1

@@ -21,6 +21,7 @@ the wrong side, a replay server the driver never stopped, a final state the run 
 import threading
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, NamedTuple, Protocol, cast
 
 import jax
@@ -30,7 +31,8 @@ import optax
 import pytest
 from conftest import Recorded, replicated, settled
 
-from dirax.checkpointing.checkpointer import Config
+from dirax.checkpointing.checkpointer import Config, NamedTupleLayout, OrbaxCheckpointer
+from dirax.checkpointing.resumer import OrbaxResumer, Progress
 from dirax.distributed.components.trainer import Trainer
 from dirax.distributed.components.update_rule import DataParallelUpdateRule
 from dirax.metrics.collector import WindowedRecorder
@@ -279,11 +281,21 @@ def batches(health: list[Any] | None = None) -> list[TrainerBatch[Any]]:
     ]
 
 
+def write_checkpoint(directory: Path, params: Params, update: int) -> None:
+    """A real checkpoint on disk, so the resume reads what a run would have written."""
+    saver = OrbaxCheckpointer(directory, NamedTupleLayout(State), keep_latest=10)
+    state = State(params, optax.adam(1e-3).init(params), jax.random.key(9))
+    timestep = TIMESTEPS_PER_DEVICE * jax.local_device_count() * update
+    saver.save(update, state, metadata=Progress(update, timestep).to_metadata(), force=True)
+    saver.close()
+
+
 def build(
     feed: list[TrainerBatch[Any]] | None = None,
     window: Duration | None = None,
     starved: bool = False,
     updates: int | None = None,
+    resumer: OrbaxResumer[State] | None = None,
 ) -> Wired:
     """The Store is seeded here so the Version the Trainer's opening publish lands on is stated.
     A run's store starts empty and the Learner's own publish is its first entry; a `ParamStore`
@@ -309,6 +321,7 @@ def build(
         store,
         recorder,
         checkpointer,  # ty: ignore[invalid-argument-type]
+        resumer=resumer,
     )
     return Wired(cast(InProcess, trainer), replay, store, checkpointer, collected)
 
@@ -595,3 +608,75 @@ def test_replay_closing_under_a_trainer_that_was_not_asked_to_stop_is_an_error()
         wired.trainer.run()
 
     assert wired.collected.closes == 1
+
+
+SAVED_UPDATE = 1
+SAVED_SHAPED = np.random.default_rng(0).normal(size=AWKWARD).astype(np.float32)
+"""Weights no fresh start would produce, so a learner that began from anything else cannot match."""
+
+
+def saved_params() -> Params:
+    return {COLLECTION: {SEEN: jnp.float32(123.0), SHAPED: jnp.asarray(SAVED_SHAPED)}}
+
+
+def test_a_resumed_learner_starts_from_the_checkpointed_weights_and_publishes_them_before_any_batch(
+    tmp_path: Path,
+) -> None:
+    """The point of a resume is that the run carries on from the weights it saved. The Store is what
+    actors act under, so the checkpointed weights have to be what it holds before the first update."""
+    write_checkpoint(tmp_path / "run", saved_params(), update=SAVED_UPDATE)
+
+    wired = build(resumer=OrbaxResumer(tmp_path / "run", NamedTupleLayout(State)))
+
+    assert folded(wired.trainer.state.params) == pytest.approx(123.0)
+    assert np.array_equal(np.asarray(wired.trainer.state.params[COLLECTION][SHAPED]), SAVED_SHAPED)
+    published = wired.store.get(block=False)
+    assert folded(published.value) == pytest.approx(123.0)
+    assert np.array_equal(np.asarray(published.value[COLLECTION][SHAPED]), SAVED_SHAPED)
+
+
+def test_a_resumed_run_applies_only_the_updates_it_has_left_on_top_of_the_checkpointed_weights(tmp_path: Path) -> None:
+    """Three batches with one update already done leave two to take, which are the first two (means 1
+    and 2) applied to 123: ``1231`` then ``12312``. The run resumes at the step the checkpoint names
+    and reports the timestep it was at to the recorder."""
+    write_checkpoint(tmp_path / "run", saved_params(), update=SAVED_UPDATE)
+    wired = build(resumer=OrbaxResumer(tmp_path / "run", NamedTupleLayout(State)))
+
+    wired.trainer.run()
+
+    assert folded(wired.trainer.state.params) == pytest.approx(12312.0)
+    assert [save.step for save in wired.checkpointer.during] == [2, 3]
+    assert wired.collected.steps == [TIMESTEPS_PER_DEVICE * jax.local_device_count() * SAVED_UPDATE]
+
+
+def test_a_resumed_learner_holds_its_state_placed_on_the_mesh_the_update_was_compiled_for(tmp_path: Path) -> None:
+    """A restore that does not name a placement lands on one device, and the update then reshards its
+    state on every step or fails. A fresh start is placed by its builder, so the resumed one has to be
+    placed the same way: every leaf a NamedSharding, and a whole copy on each device."""
+    write_checkpoint(tmp_path / "run", saved_params(), update=SAVED_UPDATE)
+
+    wired = build(resumer=OrbaxResumer(tmp_path / "run", NamedTupleLayout(State)))
+
+    leaves = jax.tree.leaves(wired.trainer.state)
+    assert all(isinstance(leaf.sharding, jax.NamedSharding) for leaf in leaves)
+    assert replicated(wired.trainer.state, over=jax.local_device_count())
+
+
+def test_a_resume_at_an_earlier_step_starts_from_that_steps_weights_and_progress_not_the_latest_checkpoints(
+    tmp_path: Path,
+) -> None:
+    """A run asked to resume from step 1 has to take its weights and its progress from step 1, even though
+    step 2 is the latest. Taking progress from the latest would start the count at 2 over step 1's weights."""
+    earlier = {COLLECTION: {SEEN: jnp.float32(5.0), SHAPED: jnp.zeros(AWKWARD, jnp.float32)}}
+    write_checkpoint(tmp_path / "run", earlier, update=1)
+    write_checkpoint(tmp_path / "run", saved_params(), update=2)
+
+    wired = build(resumer=OrbaxResumer(tmp_path / "run", NamedTupleLayout(State), step=1))
+    assert folded(wired.trainer.state.params) == pytest.approx(5.0)
+    assert wired.collected.steps == [TIMESTEPS_PER_DEVICE * jax.local_device_count() * 1]
+
+    wired.trainer.run()
+
+    # One update is already done, so the run takes the first two batches (means 1 and 2): 5 -> 51 -> 512.
+    assert folded(wired.trainer.state.params) == pytest.approx(512.0)
+    assert [save.step for save in wired.checkpointer.during] == [2, 3]

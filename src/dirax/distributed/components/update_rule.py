@@ -10,7 +10,6 @@ from dirax.types import Metrics, PRNGKey, Trajectory, UpdateFn, UpdateRule, Upda
 
 class DistributedUpdateRule[S: UpdateState, T: Trajectory](Protocol):
     rule: UpdateRule[S, T]
-    # shard_axis_name: str
 
     def compiled(self, mesh: Mesh, model_sharding: jax.NamedSharding, data_sharding: jax.NamedSharding) -> UpdateFn:
         """jit/shard_map/smap/vmap the `UpdateRule`s `update` function"""
@@ -22,6 +21,10 @@ class DistributedUpdateRule[S: UpdateState, T: Trajectory](Protocol):
 
     def init(self, key: PRNGKey, model_sharding: jax.NamedSharding) -> S:
         """Creates the update state used for training and shards it."""
+        ...
+
+    def abstract(self, key: PRNGKey, model_sharding: jax.NamedSharding) -> S:
+        """The state's shape, dtype and placement without allocating it, to restore a checkpoint onto."""
         ...
 
 
@@ -58,3 +61,8 @@ class DataParallelUpdateRule[S: UpdateState, T: Trajectory]:
 
     def init(self, key: PRNGKey, model_sharding: jax.NamedSharding) -> S:
         return jax.jit(self.rule.init, out_shardings=model_sharding)(key)
+
+    def abstract(self, key: PRNGKey, model_sharding: jax.NamedSharding) -> S:
+        # eval_shape carries no placement, so it is given the model sharding here or a restore lands on one device.
+        shapes = jax.eval_shape(self.rule.init, key)
+        return jax.tree.map(lambda s: jax.ShapeDtypeStruct(s.shape, s.dtype, sharding=model_sharding), shapes)

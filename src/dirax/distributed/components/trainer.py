@@ -5,6 +5,7 @@ from typing import ClassVar, Protocol
 import numpy as np
 import ray
 
+from dirax.checkpointing.resumer import Progress, Resumer
 from dirax.distributed.components.checkpointer import RayCheckpointer
 from dirax.distributed.components.echo import ReplayServer
 from dirax.distributed.components.update_rule import DistributedUpdateRule
@@ -46,12 +47,24 @@ class Trainer[S: UpdateState, T: Trajectory]:
         param_sink: ParamSink,
         metric_recorder: MetricRecorder,
         checkpointer: RayCheckpointer[S],
+        resumer: Resumer[S] | None = None,
         stopper: Stopper | None = None,
     ):
         mesh, model_sharding, data_sharding = rule.shardings()
+
+        if resumer is None:
+            self.state = rule.init(key, model_sharding)
+            self.completed_updates = 0
+        else:
+            resumed = resumer.restore(rule.abstract(key, model_sharding))
+            self.state = resumed.state
+            self.completed_updates = resumed.progress.update
+            # Set this ASAP so that you don't overwrite any actor steps
+            if resumer.resume_at_checkpointed_step:
+                metric_recorder.set_step(resumed.progress.timestep)
+
         self.num_updates = num_updates
         self.timesteps_per_update = timesteps_per_device * data_sharding.mesh.devices.size
-        self.state = rule.init(key, model_sharding)
 
         self.param_sink = param_sink
         self.param_sink.publish(self.state.params)  # Ahead of the compile: every Actor waits on this one.
@@ -70,9 +83,8 @@ class Trainer[S: UpdateState, T: Trajectory]:
 
     @ray.method
     def run(self) -> None:
-        completed_updates = 0
         try:
-            for i in range(self.num_updates):
+            for _ in range(self.num_updates - self.completed_updates):
                 # Before the update rather than after, so a run told to stop does not pay for one more.
                 if self.stopping or self.stopper.should_stop():
                     break
@@ -89,8 +101,8 @@ class Trainer[S: UpdateState, T: Trajectory]:
                 with self.timer("update_dispatch_time"):
                     self.state, learn_metrics = self.update_fn(self.state, trajectory)
 
-                completed_updates = i + 1
-                timestep = (completed_updates) * self.timesteps_per_update
+                self.completed_updates += 1
+                timestep = self.completed_updates * self.timesteps_per_update
 
                 # TODO: may need to put this on a thread to fully overlap with the update
                 with self.timer("param_publish_time"):
@@ -100,10 +112,10 @@ class Trainer[S: UpdateState, T: Trajectory]:
                 # checkpointing with metrics what is useful to add here and adding return in evaluator
                 with self.timer("checkpointing_time"):
                     self.checkpointer.save(
-                        completed_updates,
+                        self.completed_updates,
                         self.state,
                         None,
-                        metadata={"timestep": timestep, "update": completed_updates},
+                        metadata=Progress(self.completed_updates, timestep).to_metadata(),
                     )
 
                 sps = self.timesteps_per_update / (time.monotonic() - start_time)
@@ -118,14 +130,8 @@ class Trainer[S: UpdateState, T: Trajectory]:
                     }
                 )
 
-            final_timestep = completed_updates * self.timesteps_per_update
-            self.checkpointer.save(
-                completed_updates,
-                self.state,
-                None,
-                metadata={"timestep": final_timestep, "update": completed_updates},
-                force=True,
-            )
+            final = Progress(self.completed_updates, self.completed_updates * self.timesteps_per_update)
+            self.checkpointer.save(self.completed_updates, self.state, None, metadata=final.to_metadata(), force=True)
 
         finally:
             # Actors keep sending after the last update, so we need to keep the server replying with

@@ -249,7 +249,16 @@ class OrbaxCheckpointer[S: UpdateState]:
             raise ValueError(f"No checkpoint to load from {self.directory}")
         # Every item is asked for, so the layout always has the whole set to rebuild from.
         trees = self.layout.to_items(abstract) if abstract is not None else dict.fromkeys(self.layout.items)
-        args = ocp.args.Composite(**{item: ocp.args.PyTreeRestore(tree) for item, tree in trees.items()})
+        # Orbax only places an array where restore_args says, and it ignores the target's sharding without them.
+        args = ocp.args.Composite(
+            **{
+                item: ocp.args.PyTreeRestore(
+                    tree,
+                    restore_args=None if tree is None else ocp.checkpoint_utils.construct_restore_args(tree),
+                )
+                for item, tree in trees.items()
+            }
+        )
         return self.layout.from_items(dict(self._manager.restore(step, args=args)))
 
     def metadata(self, step: int | None = None) -> Config | None:

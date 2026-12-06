@@ -30,6 +30,7 @@ from dirax.algorithms.ppo.types import (
     example,
 )
 from dirax.checkpointing.checkpointer import NamedTupleLayout, OrbaxCheckpointer, get_save_path
+from dirax.checkpointing.resumer import OrbaxResumer
 from dirax.distributed.components.actor import Actor, ActorMonitor
 from dirax.distributed.components.checkpointer import CheckpointStore, RayCheckpointer
 from dirax.distributed.components.echo import ReplayServer, echo_example
@@ -159,6 +160,7 @@ def main():
     checkpoint_every = EveryTicks(25)
     shard_axis_name = "devices"
     env_name = "Acrobot-v1"
+    load_path = None
 
     placements = Placements(trainer=Placement(num_cpus=4, num_gpus=1), actor=Placement(num_cpus=1))
 
@@ -218,6 +220,7 @@ def main():
         RayParamSink(param_store),
         learner_recorder,
         checkpointer,
+        OrbaxResumer(load_path, NamedTupleLayout(PPOUpdateState)) if load_path else None,
     )
 
     # Waited on here because the call below blocks on the Trainer, and an unplaceable one hangs it.

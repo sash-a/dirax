@@ -27,6 +27,10 @@ class MetricRecorder(Protocol):
         """File the artifact at ``path`` under ``directory``. Carries no Step; it names a place, not a moment."""
         ...
 
+    def set_step(self, step: int) -> None:
+        """Sets the logging step of the collector. Useful for run resumption to start logging at the same step."""
+        ...
+
     def close(self) -> None:
         """Flush whatever this recorder is holding.
 
@@ -69,6 +73,9 @@ class LocalMetricRecorder:
     def record_artifact(self, path: epath.Path, directory: str | None = None) -> None:
         self.collector.collect_artifact(self.origin, path, directory)
 
+    def set_step(self, step: int) -> None:
+        self.collector.steps = step
+
     def close(self) -> None:
         """The collector is this process's own, so closing the recorder closes it."""
         self.collector.close()
@@ -107,6 +114,9 @@ class WindowedRecorder:
         }
         if summary or transitions:
             self.recorder.record(summary, transitions)
+
+    def set_step(self, step: int) -> None:
+        self.recorder.set_step(step)
 
     def close(self) -> None:
         """Flushes the partial window and closes what it wraps."""

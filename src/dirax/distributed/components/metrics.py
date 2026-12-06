@@ -35,6 +35,10 @@ class RayMetricCollector:
         self.collector.collect_artifact(origin, path, directory)
 
     @ray.method
+    def set_step(self, step: int) -> None:
+        self.collector.steps = step
+
+    @ray.method
     def close(self) -> None:
         self.collector.close()
 
@@ -50,6 +54,9 @@ class RayMetricRecorder:
     def record_artifact(self, path: epath.Path, directory: str | None = None) -> None:
         """Only the path crosses the wire, so it must resolve on the collector's node."""
         self.collector.collect_artifact.remote(self.origin, path, directory)
+
+    def set_step(self, step: int) -> None:
+        self.collector.set_step.remote(step)
 
     def close(self) -> None:
         """A view holds nothing to flush, and the collector behind it is the driver's to close."""

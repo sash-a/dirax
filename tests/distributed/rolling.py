@@ -57,6 +57,8 @@ class FileRecorder:
 
     def record_artifact(self, path: Path, directory: str | None = None) -> None: ...
 
+    def set_step(self, step: int) -> None: ...
+
     def close(self) -> None:
         (self.directory / "recorder.closed").touch()
 
