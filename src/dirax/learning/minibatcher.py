@@ -14,10 +14,10 @@ def leading_shape(batch: Any) -> tuple[int, int]:
 
 
 class Minibatcher(Protocol):
-    """How one update's batch is permuted and cut into the minibatches an epoch descends."""
+    """How one update's batch is permuted and cut into the minibatches."""
 
     def validate(self, batch_size: int, rollout_length: int, num_minibatches: int) -> bool:
-        """Whether ``num_minibatches`` divides the pool this cuts, which is what `isvalid` asks."""
+        """Check whether the number of minibatches requested is possible."""
         ...
 
     def cut[B, Q](self, key: PRNGKey, batch: B, per_rollout: Q, num_minibatches: int) -> tuple[B, Q]:
@@ -34,7 +34,7 @@ class Minibatcher(Protocol):
 
 @final
 @dataclass(frozen=True)
-class Steps:
+class StepBatcher:
     """A flat pool of single steps, so a minibatch mixes along the time and batch dim.
     A cut comes out (num_minibatches, minibatch_size, ...).
 
@@ -68,7 +68,7 @@ class Steps:
 
 @final
 @dataclass(frozen=True)
-class Sequences:
+class SequenceBatcher:
     """A pool of whole sequences, permuted between sequences and never within one.
     A cut comes out ``(num_minibatches, T, minibatch_size, ...)``.
     """

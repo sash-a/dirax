@@ -30,7 +30,7 @@ from dirax.algorithms.ppo.types import (
     example,
 )
 from dirax.learning.estimators import generalised_advantages
-from dirax.learning.minibatcher import Minibatcher, Steps
+from dirax.learning.minibatcher import Minibatcher, StepBatcher
 from dirax.metrics import default_logger
 from dirax.metrics.logger import MultiLogger
 from dirax.metrics.stdout import StdoutLogger
@@ -78,7 +78,7 @@ class PPOUpdateRule:
     num_epochs: int = 2
     num_minibatches: int = 4
     policy_input: type[PolicyInput] = PPOPolicyInput
-    minibatcher: Minibatcher = field(default_factory=Steps)
+    minibatcher: Minibatcher = field(default_factory=StepBatcher)
     policy_clip_eps: float = 0.2
     value_clip_eps: float = 0.2
     ent_coef: float = 0.01
@@ -284,7 +284,7 @@ def main() -> None:
         num_epochs,
         num_minibatches,
         PPOPolicyInput,
-        Steps(),
+        StepBatcher(),
         gamma=gamma,
     )
     if not updater.isvalid():

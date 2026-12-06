@@ -21,7 +21,7 @@ from jax import tree
 from dirax.algorithms.ppo.ppo import PPOUpdateRule
 from dirax.algorithms.ppo.recurrent import RecPPONetwork, make_network
 from dirax.algorithms.ppo.types import PPOTrajectory, PPOTransition, RecPPOPolicyInput, RecPPOTrajectory
-from dirax.learning.minibatcher import Sequences
+from dirax.learning.minibatcher import SequenceBatcher
 from dirax.networks.head import DiscreteHead, MaskedDiscreteHead
 from dirax.networks.recurrent import Carry
 from dirax.types import Array, ArrayTree, Params
@@ -121,7 +121,7 @@ def rule_for(assembly: RecPPONetwork, num_minibatches: int = MINIBATCHES) -> PPO
         num_epochs=2,
         num_minibatches=num_minibatches,
         policy_input=RecPPOPolicyInput,
-        minibatcher=Sequences(),
+        minibatcher=SequenceBatcher(),
     )
 
 

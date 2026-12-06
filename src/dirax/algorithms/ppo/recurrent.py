@@ -22,7 +22,7 @@ from dirax.algorithms.ppo.types import (
     RecPPOTrajectory,
     rec_example,
 )
-from dirax.learning.minibatcher import Sequences
+from dirax.learning.minibatcher import SequenceBatcher
 from dirax.metrics import default_logger
 from dirax.metrics.logger import MultiLogger
 from dirax.metrics.stdout import StdoutLogger
@@ -146,7 +146,7 @@ def main() -> None:
         num_epochs,
         num_minibatches,
         RecPPOPolicyInput,
-        Sequences(),
+        SequenceBatcher(),
         gamma=gamma,
     )
     if not updater.isvalid():
