@@ -101,6 +101,8 @@ class ActorMonitor:
         self.num_restarts = 0
         self.stop = False
 
+        self.actor_ids = {actor: actor.ping.remote() for actor in actors}
+
     @ray.method
     def run(self) -> None:
         """Starts all actors, monitors them for crashes and restarts them up to `max_restarts`."""
@@ -121,6 +123,7 @@ class ActorMonitor:
         finally:
             for actor in self.actors:
                 ray.kill(actor, no_restart=True)
+            self.metric_recorder.close()
 
         if errors:
             raise ExceptionGroup("actors failed", errors)
@@ -139,11 +142,9 @@ class ActorMonitor:
         self.metric_recorder.record({"actor_restarts": self.num_restarts})
         logger.warning("Restarting actor %s. It died with %s: %s", actor, type(error).__name__, error)
 
-        previous = None
         if not isinstance(error, RayActorError):  # the process is still up, with everything ``run`` released
-            previous = self._id_of(actor)
             ray.kill(actor, no_restart=False)
-        if not self._await_restart(actor, previous):
+        if not self._await_restart(actor) and not self.stop:  # actor failed to restart, stop and raise
             errors.append(error)
             self._stop_actors()
             return None
@@ -151,19 +152,28 @@ class ActorMonitor:
             return None
         return actor.run.remote()
 
-    def _id_of(self, actor: ActorHandle[Actor]) -> str | None:
-        """Get the current ID of an actor returned from its `ping` method."""
+    def _id_or_none(self, request: ObjectRef) -> str | None:
         try:
-            return ray.get(actor.ping.remote(), timeout=PING_TIMEOUT)
-        except (RayActorError, GetTimeoutError):
+            return ray.get(request, timeout=PING_TIMEOUT)
+        except (TimeoutError, RayActorError):
             return None
 
-    def _await_restart(self, actor: ActorHandle[Actor], previous: str | None) -> bool:
-        """ray.kill is asynchronous, so wait for a different ping response to confirm the restart."""
+    def _await_restart(self, actor: ActorHandle[Actor]) -> bool:
+        """ray.kill is asynchronous, so wait for a different ping response to confirm the restart.
+
+        returns: True if the actor was restarted, false otherwise.
+        """
         deadline = time.monotonic() + self.restart_timeout
+        prev_id = self._id_or_none(self.actor_ids[actor])
+
         while time.monotonic() < deadline:
-            current = self._id_of(actor)
-            if current is not None and current != previous:
+            if self.stop:
+                return False
+
+            id_request = actor.ping.remote()
+            curr_id = self._id_or_none(id_request)
+            if curr_id is not None and curr_id != prev_id:
+                self.actor_ids[actor] = id_request
                 return True
             time.sleep(PING_INTERVAL)
         return False
