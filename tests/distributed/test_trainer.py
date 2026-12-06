@@ -56,7 +56,13 @@ Trainer published what it started from, so the update that consumes batch ``i`` 
 DEPTH = [11, 22, 33]
 """A replay health number that differs per batch, so a learner logging a stale one is visible."""
 
-TIMED = {"traj_wait_time", "update_dispatch_time", "param_publish_time", "checkpointing_time"}
+TIMED = {
+    "traj_wait_time",
+    "update_dispatch_time",
+    "param_publish_time",
+    "checkpointing_time",
+    "learned_steps_per_second",
+}
 PORT = 40000
 
 NEVER_FILLS = EveryTicks(1000)
@@ -388,7 +394,7 @@ def test_every_update_posts_the_state_it_produced_to_be_written() -> None:
 
     wired.trainer.run()
 
-    assert [save.step for save in wired.checkpointer.during] == list(range(len(MEANS)))
+    assert [save.step for save in wired.checkpointer.during] == list(range(1, len(MEANS) + 1))
     assert [folded(save.state.params) for save in wired.checkpointer.during] == pytest.approx([1.0, 12.0, 123.0])
 
 
@@ -541,7 +547,7 @@ def test_a_trainer_closed_from_another_thread_leaves_a_loop_waiting_on_replay_an
     assert [save.force for save in wired.checkpointer.saves] == [False, True]
     final = wired.checkpointer.saves[-1]
     assert final.step == 1  # what it got through, and not the 3 it was asked for
-    assert final.metadata == {"timestep": TIMESTEPS_PER_DEVICE * jax.local_device_count(), "update": 2}
+    assert final.metadata == {"timestep": TIMESTEPS_PER_DEVICE * jax.local_device_count(), "update": 1}
     assert wired.checkpointer.waits == 1
     assert all(server.closed for server in wired.replay.built)
 
@@ -557,7 +563,7 @@ def test_a_trainer_closed_before_it_starts_takes_no_batch_and_still_lands_its_ch
     assert wired.checkpointer.waits == 1
     final = wired.checkpointer.saves[-1]
     assert final.step == 0
-    assert final.metadata == {"timestep": 0, "update": 1}
+    assert final.metadata == {"timestep": 0, "update": 0}
 
 
 def test_what_actors_send_after_the_last_update_is_still_read_so_their_sends_are_acknowledged() -> None:

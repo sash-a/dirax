@@ -70,7 +70,7 @@ class Trainer[S: UpdateState, T: Trajectory]:
 
     @ray.method
     def run(self) -> None:
-        n_updates = 0
+        completed_updates = 0
         try:
             for i in range(self.num_updates):
                 # Before the update rather than after, so a run told to stop does not pay for one more.
@@ -89,8 +89,8 @@ class Trainer[S: UpdateState, T: Trajectory]:
                 with self.timer("update_dispatch_time"):
                     self.state, learn_metrics = self.update_fn(self.state, trajectory)
 
-                n_updates = i + 1
-                timestep = (n_updates) * self.timesteps_per_update
+                completed_updates = i + 1
+                timestep = (completed_updates) * self.timesteps_per_update
 
                 # TODO: may need to put this on a thread to fully overlap with the update
                 with self.timer("param_publish_time"):
@@ -99,7 +99,12 @@ class Trainer[S: UpdateState, T: Trajectory]:
                 # TODO:
                 # checkpointing with metrics what is useful to add here and adding return in evaluator
                 with self.timer("checkpointing_time"):
-                    self.checkpointer.save(i, self.state, None, metadata={"timestep": timestep, "update": i + 1})
+                    self.checkpointer.save(
+                        completed_updates,
+                        self.state,
+                        None,
+                        metadata={"timestep": timestep, "update": completed_updates},
+                    )
 
                 sps = self.timesteps_per_update / (time.monotonic() - start_time)
                 versions = {"staleness": np.mean(trainer_version - roller_version)}
@@ -113,21 +118,21 @@ class Trainer[S: UpdateState, T: Trajectory]:
                     }
                 )
 
-            final_timestep = n_updates * self.timesteps_per_update
+            final_timestep = completed_updates * self.timesteps_per_update
             self.checkpointer.save(
-                n_updates,
+                completed_updates,
                 self.state,
                 None,
-                metadata={"timestep": final_timestep, "update": n_updates + 1},
+                metadata={"timestep": final_timestep, "update": completed_updates},
                 force=True,
             )
-            self.checkpointer.wait()
 
+        finally:
             # Actors keep sending after the last update, so we need to keep the server replying with
             # ACKS so the actor don't get and can gracefully shutdown.
             threading.Thread(target=self._drain, daemon=True, name="trainer-discard").start()
-        finally:
             self.metric_recorder.close()
+            self.checkpointer.wait()
 
     def _drain(self) -> None:
         for _ in self.dataset:
