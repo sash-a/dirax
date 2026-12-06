@@ -56,7 +56,7 @@ class FFPolicy[I: PolicyInput, O: PolicyOutput]:
 class RecPolicy[I: PolicyInput, O: PolicyOutput]:
     """An `FFPolicy` that also carries hidden state, which stays on the device between acts.
 
-    It always holds the hidden state it's next ``act`` will use.
+    It always holds the hidden state its next ``act`` will use.
     """
 
     def __init__(self, act_fn: RecActFn[I, O], carry: ArrayTree, source: ParamSource, key: PRNGKey) -> None:
