@@ -115,11 +115,30 @@ def close(
     if not trainer_stopped:
         stuck.append("trainer")
 
-    checkpointer.close()
-    ray.get(collector.close.remote(), timeout=timeout)
-    ray.get([*actors_stopped, *trainer_stopped], timeout=0)  # Either dying mid-run is a real error, not a quiet one.
+    stuck_err = None
     if stuck:
-        raise TimeoutError(f"{' and '.join(stuck)} still running after close")
+        stuck_err = TimeoutError(f"{' and '.join(stuck)} still running after close")
+
+    chkp_err = None
+    collector_err = None
+    actor_or_learner_err = None
+    try:
+        checkpointer.close()
+    except Exception as e:
+        chkp_err = e
+    try:
+        ray.get(collector.close.remote(), timeout=timeout)
+    except Exception as e:
+        collector_err = e
+    try:
+        ray.get([*actors_stopped, *trainer_stopped], timeout=0)
+    except Exception as e:
+        actor_or_learner_err = e
+
+    errors = [stuck_err, chkp_err, collector_err, actor_or_learner_err]
+    errors = [e for e in errors if e is not None]
+    if errors:
+        raise ExceptionGroup("Errors during system close", errors)
 
 
 def main():
